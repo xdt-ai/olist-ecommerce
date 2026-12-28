@@ -58,7 +58,7 @@ One table per source file. Every business column is STRING, plus `_rescued_data`
 - **Quarantine, never silent drop.** Failed casts, rescued rows, invalid domains, and orphan foreign keys land in `silver.quarantine` with `rule_id` and `reason`.
 - **Late-arriving dimensions.** Dimensions run before facts. Orphan quarantine rows are re-checked every run and MERGEd into Silver once the parent exists.
 - **MERGE updates only when the business hash changed.** `_row_hash` is SHA-256 of business columns. Re-running with identical values is a no-op.
-- **`run_mode=full`** (default) reads all Bronze. **`run_mode=incremental`** reads Bronze rows with `_ingested_at` greater than the watermark in `silver.pipeline_control`. Geolocation incremental re-aggregates every Bronze point for ZIPs that received a new row, because the average depends on history.
+- **`run_mode=full`** (default) reads all Bronze. **`run_mode=incremental`** reads Bronze rows with `_ingested_at` greater than the watermark in `silver.pipeline_control`. An empty incremental batch still updates the control row (`last_success_at` now, `last_run_mode=incremental`, `rows_processed=0`) and leaves the watermark unchanged. Geolocation incremental re-aggregates every Bronze point for ZIPs that received a new row, because the average depends on history.
 - **No deletes from source.** MERGE does not remove Silver keys that disappear from a later file.
 - **Serverless-safe.** `trigger(availableNow=True)`, no RDD APIs, no blocked `spark.conf` hacks.
 

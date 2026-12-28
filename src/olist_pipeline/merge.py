@@ -41,6 +41,7 @@ CONTROL_SCHEMA = StructType(
         StructField("rows_read", LongType(), True),
         StructField("rows_valid", LongType(), True),
         StructField("rows_quarantined", LongType(), True),
+        StructField("rows_processed", LongType(), True),
     ]
 )
 
@@ -122,6 +123,9 @@ def ensure_control_table(spark: SparkSession, catalog: str) -> str:
         spark.sql(
             f"COMMENT ON TABLE {name} IS '{TABLE_COMMENTS[CONTROL_TABLE]}'"
         )
+        return name
+    if "rows_processed" not in spark.table(name).columns:
+        spark.sql(f"ALTER TABLE {name} ADD COLUMN rows_processed BIGINT")
     return name
 
 
@@ -156,6 +160,22 @@ def get_watermark(spark: SparkSession, catalog: str, entity: str):
     return rows[0]["last_watermark"]
 
 
+def empty_incremental_metrics(watermark, now: datetime) -> dict:
+    """Control-row values when incremental finds no new Bronze rows.
+
+    The watermark stays put. The run is still a success, with zero rows processed.
+    """
+    return {
+        "last_watermark": watermark,
+        "last_success_at": now,
+        "last_run_mode": "incremental",
+        "rows_read": 0,
+        "rows_valid": 0,
+        "rows_quarantined": 0,
+        "rows_processed": 0,
+    }
+
+
 def set_watermark(
     spark: SparkSession,
     catalog: str,
@@ -165,8 +185,15 @@ def set_watermark(
     rows_read: int,
     rows_valid: int,
     rows_quarantined: int,
+    rows_processed: int | None = None,
+    success_at: datetime | None = None,
 ) -> None:
     from delta.tables import DeltaTable
+
+    if rows_processed is None:
+        rows_processed = rows_read
+    if success_at is None:
+        success_at = datetime.now(timezone.utc).replace(tzinfo=None)
 
     control = ensure_control_table(spark, catalog)
     update = spark.createDataFrame(
@@ -174,11 +201,12 @@ def set_watermark(
             (
                 entity,
                 watermark,
-                datetime.now(timezone.utc).replace(tzinfo=None),
+                success_at,
                 run_mode,
                 int(rows_read),
                 int(rows_valid),
                 int(rows_quarantined),
+                int(rows_processed),
             )
         ],
         CONTROL_SCHEMA,
@@ -191,6 +219,25 @@ def set_watermark(
         .whenNotMatchedInsertAll()
         .execute()
     )
+
+
+def record_empty_incremental(spark: SparkSession, catalog: str, entity: str, watermark) -> dict:
+    """Write a zero-row incremental success without moving the watermark."""
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    metrics = empty_incremental_metrics(watermark, now)
+    set_watermark(
+        spark,
+        catalog,
+        entity,
+        metrics["last_watermark"],
+        metrics["last_run_mode"],
+        metrics["rows_read"],
+        metrics["rows_valid"],
+        metrics["rows_quarantined"],
+        rows_processed=metrics["rows_processed"],
+        success_at=metrics["last_success_at"],
+    )
+    return metrics
 
 
 def bronze_max_ingested_at(spark: SparkSession, catalog: str, entity: str):

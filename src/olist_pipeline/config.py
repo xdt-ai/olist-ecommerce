@@ -254,7 +254,7 @@ TABLE_COMMENTS: dict[str, str] = {
     "geolocation": "Silver: one row per zip_code_prefix. lat/lng are averages; city/state are the most frequent values.",
     "category_translation": "Silver: Portuguese to English product category names.",
     "quarantine": "Silver: rows that failed data-quality or foreign-key checks. Orphans are re-checked every run.",
-    "pipeline_control": "Silver: last successful Bronze _ingested_at watermark per entity, used by run_mode=incremental.",
+    "pipeline_control": "Silver: last successful run per entity. Incremental empty batches set rows_processed=0 and keep the watermark.",
 }
 
 

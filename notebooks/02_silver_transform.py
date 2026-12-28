@@ -11,7 +11,8 @@
 # MAGIC - `full` (default): read every Bronze row, rebuild each entity's quarantine slice.
 # MAGIC - `incremental`: read Bronze rows with `_ingested_at` greater than the last successful
 # MAGIC   watermark in `silver.pipeline_control`. MERGE still runs on the business key and
-# MAGIC   updates a Silver row only when the business-column hash changed.
+# MAGIC   updates a Silver row only when the business-column hash changed. An empty batch
+# MAGIC   still writes a control row (`last_run_mode=incremental`, `rows_processed=0`).
 # MAGIC
 # MAGIC Dimensions run before facts. After every entity is processed, orphan quarantine rows
 # MAGIC are re-checked so a late-arriving customer, order, product, or seller can promote
@@ -77,6 +78,7 @@ from olist_pipeline.merge import (
     merge_silver,
     prepare_silver_frame,
     read_bronze,
+    record_empty_incremental,
     recheck_orphan_quarantine,
     refresh_product_categories,
     replace_quarantine_entity,
@@ -143,8 +145,19 @@ def process_standard_entity(entity: str) -> dict:
     assert_bronze_contract(bronze, entity, BRONZE_REQUIRED_COLUMNS[entity])
 
     rows_read = bronze.count()
+    if rows_read == 0 and RUN_MODE == "incremental":
+        record_empty_incremental(spark, CATALOG, entity, watermark)
+        print(f"·  {entity}: no new Bronze rows; control row updated")
+        return {
+            "entity": entity,
+            "status": "NO_NEW_ROWS",
+            "rows_read": 0,
+            "rows_valid": 0,
+            "rows_quarantined": 0,
+            "rows_processed": 0,
+        }
     if rows_read == 0:
-        print(f"·  {entity}: no new Bronze rows")
+        print(f"·  {entity}: no Bronze rows")
         return {"entity": entity, "status": "NO_NEW_ROWS", "rows_read": 0, "rows_valid": 0, "rows_quarantined": 0}
 
     cleaned = clean_bronze(bronze, entity)
@@ -209,8 +222,16 @@ def process_geolocation() -> dict:
         new_rows = bronze_all.where(F.col("_ingested_at") > F.lit(watermark))
         rows_read = new_rows.count()
         if rows_read == 0:
-            print(f"·  {entity}: no new Bronze rows")
-            return {"entity": entity, "status": "NO_NEW_ROWS", "rows_read": 0, "rows_valid": 0, "rows_quarantined": 0}
+            record_empty_incremental(spark, CATALOG, entity, watermark)
+            print(f"·  {entity}: no new Bronze rows; control row updated")
+            return {
+                "entity": entity,
+                "status": "NO_NEW_ROWS",
+                "rows_read": 0,
+                "rows_valid": 0,
+                "rows_quarantined": 0,
+                "rows_processed": 0,
+            }
         # A new point changes the ZIP average, so re-read every Bronze point for affected ZIPs.
         affected = (
             clean_geolocation_points(new_rows)
