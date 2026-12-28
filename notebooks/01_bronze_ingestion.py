@@ -160,11 +160,15 @@ def ingest_to_bronze(entity: str, multiline: bool = False, max_retries: int = 1)
                 .toTable(target_table)
             )
             query.awaitTermination()
-            progress = query.lastProgress or {}
+            # Sum all micro-batches; on serverless a value can be None.
+            rows = 0
+            for p in (query.recentProgress or []):
+                n = p.get("numInputRows") if isinstance(p, dict) else getattr(p, "numInputRows", None)
+                rows += int(n or 0)
             return {
                 "entity": entity,
                 "table": target_table,
-                "rows_this_run": progress.get("numInputRows", 0),
+                "rows_this_run": rows,
                 "status": "OK",
             }
         except StreamingQueryException as e:
@@ -188,7 +192,7 @@ for entity, cfg in ENTITIES.items():
         results.append({"entity": entity, "table": None, "rows_this_run": 0, "status": "SKIPPED"})
         continue
     res = ingest_to_bronze(entity, multiline=cfg["multiline"])
-    print(f"✅ {res['table']:<40} +{res['rows_this_run']:>8,} rows")
+    print(f"✅ {res['table']:<40} +{(res['rows_this_run'] or 0):>8,} rows")
     results.append(res)
 
 display(spark.createDataFrame(results, "entity STRING, table STRING, rows_this_run BIGINT, status STRING"))
