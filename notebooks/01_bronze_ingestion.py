@@ -1,4 +1,8 @@
 # Databricks notebook source
+# /// script
+# [tool.databricks.environment]
+# environment_version = "6"
+# ///
 # MAGIC %md
 # MAGIC # 01 · Bronze Ingestion — Olist E-commerce (Auto Loader → Unity Catalog)
 # MAGIC
@@ -187,7 +191,7 @@ for entity, cfg in ENTITIES.items():
     print(f"✅ {res['table']:<40} +{res['rows_this_run']:>8,} rows")
     results.append(res)
 
-display(spark.createDataFrame(results))
+display(spark.createDataFrame(results, "entity STRING, table STRING, rows_this_run BIGINT, status STRING"))
 
 # COMMAND ----------
 
