@@ -69,6 +69,8 @@ One table per source file. Every business column is STRING, plus `_rescued_data`
 ├── notebooks/
 │   ├── 01_bronze_ingestion.py
 │   └── 02_silver_transform.py
+├── scripts/
+│   └── upload_raw.ps1
 ├── src/olist_pipeline/
 │   ├── config.py
 │   ├── transforms.py
@@ -84,9 +86,9 @@ Gold notebooks, `databricks.yml`, and SQL serving views land in later stages.
 ## Deploy and run
 
 1. Clone this repo into a Databricks workspace (Repos or Asset Bundle checkout).
-2. Upload each Kaggle CSV into `/Volumes/<catalog>/landing/raw/<entity>/`.
-3. Run `notebooks/01_bronze_ingestion.py` with widget `catalog` (`olist` or `workspace`).
-4. Run `notebooks/02_silver_transform.py` with widgets `catalog` and `run_mode` (`full` or `incremental`).
+2. Run `notebooks/01_bronze_ingestion.py` once with widget `catalog` (`olist` or `workspace`) so the landing folders exist.
+3. Upload the CSVs with `scripts/upload_raw.ps1` (Databricks CLI profile `olist`).
+4. Re-run Bronze to ingest the files, then run `notebooks/02_silver_transform.py` with widgets `catalog` and `run_mode` (`full` or `incremental`).
 5. Confirm Silver counts, `pipeline_control` watermarks, and `quarantine` reasons.
 
 Re-running Bronze with no new files adds 0 rows. Re-running Silver with `full` rewrites hashes only when business columns changed.
